@@ -2,6 +2,7 @@ require('./docker_start');
 require('./create-test-db');
 require('./regbot-tests');
 require('./regbot-unit-test');
+require('./gateway-inactive-options-unit-test');
 require('./registered-proxy-unit-test');
 require('./regbot-concurrent-rebuild-test');
 require('./regbot-reconnect-test');
