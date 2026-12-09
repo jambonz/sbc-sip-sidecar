@@ -25,6 +25,8 @@ test('gateway-inactive OPTIONS: longest prefix decides, scoped to the realm', (t
   t.equal(findInactiveGateway(snap, undefined, '10.0.0.7'), null, 'missing host is accepted');
   t.equal(findInactiveGateway(snap, 'a.example.com', 'not-an-ip'), null, 'non-IPv4 source is accepted');
   t.equal(findInactiveGateway(new Map(), 'a.example.com', '10.0.0.7'), null, 'empty snapshot accepts everything');
+  const all = buildSnapshot([{sip_realm: 'z.example.com', voip_carrier_sid: 'c1', ipv4: '0.0.0.0', netmask: 0, is_active: 0}]);
+  t.equal(findInactiveGateway(all, 'z.example.com', '203.0.113.9')?.ipv4, '0.0.0.0', 'netmask 0 covers every IP');
   const multi = buildSnapshot([
     {sip_realm: 'm.example.com', voip_carrier_sid: 'c1', ipv4: '10.0.0.0', netmask: 24, is_active: 1},
     {sip_realm: 'm.example.com', voip_carrier_sid: 'c2', ipv4: '10.0.0.7', netmask: 32, is_active: 0},
@@ -53,14 +55,17 @@ test('gateway-inactive OPTIONS: snapshot holds only realms in scope of an inacti
       {account_sid: null, service_provider_sid: 'sp-2', ipv4: '10.5.5.5', netmask: 32, is_active: 0},
     ]],
   ];
-  const pool = {query: async(sql, params) => { calls.push(params); return results.shift(); }};
+  const sqls = [];
+  const pool = {query: async(sql, params) => { sqls.push(sql); calls.push(params); return results.shift(); }};
   const snap = await loadSnapshot(pool);
   t.deepEqual([...snap.keys()].sort(), ['a.example.com', 'c.example.com'], 'only the two scoped realms are loaded');
-  t.equal(snap.get('a.example.com').length, 3, 'realm a sees its own and its SP-wide gateways');
-  t.equal(snap.get('c.example.com').length, 1, 'realm c sees only its SP-wide gateway');
+  const count = (realm) => snap.get(realm).reduce((n, l) => n + l.length, 0);
+  t.equal(count('a.example.com'), 3, 'realm a sees its own and its SP-wide gateways');
+  t.equal(count('c.example.com'), 1, 'realm c sees only its SP-wide gateway');
   t.equal(findInactiveGateway(snap, 'c.example.com', '10.5.5.5')?.ipv4, '10.5.5.5', 'SP-wide inactive gateway applies');
   t.equal(findInactiveGateway(snap, 'a.example.com', '10.5.5.5'), null, 'another SP\'s gateway does not apply');
   t.deepEqual(calls[1], [['acct-a'], ['sp-2']], 'accounts looked up by owning account and SP-wide scope');
+  t.ok(sqls.every((q) => q.timeout > 0), 'every snapshot query has a timeout');
 
   const empty = await loadSnapshot({query: async() => [[]]});
   t.equal(empty.size, 0, 'no inactive gateways: one query, empty snapshot');
