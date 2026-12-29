@@ -49,6 +49,8 @@ const responseTime = require('drachtio-mw-response-time');
 const regParser = require('drachtio-mw-registration-parser');
 const Registrar = require('@jambonz/mw-registrar');
 const digestChallenge = require('@jambonz/digest-utils');
+/* which encryption keys this process can read sip client passwords with (key ids are not secret) */
+logger.info({keys: digestChallenge.keyIds()}, 'encryption key ids held');
 const debug = require('debug')('jambonz:sbc-registrar');
 const {
   pool,
