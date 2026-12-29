@@ -1,4 +1,5 @@
 require('./unique-gateways-unit-test');
+require('./options-ping-reconnect-unit-test');
 require('./docker_start');
 require('./create-test-db');
 require('./regbot-tests');

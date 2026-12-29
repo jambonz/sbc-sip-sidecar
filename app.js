@@ -258,7 +258,7 @@ srf.on('connect', (err, hp, version, localHostports) => {
   // Start Options bot
   require('./lib/sip-trunk-options-ping')(logger, srf);
 
-  /* on a reconnect after a drachtio restart, the initial startup above is a no-op
+  /* on a reconnect after a drachtio restart, the startup calls above are no-ops
      (guarded by `initialized`), so force the surviving regbots to re-register */
   if (isReconnect) {
     logger.info('drachtio reconnected — resyncing regbots');
