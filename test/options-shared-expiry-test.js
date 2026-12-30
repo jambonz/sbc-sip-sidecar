@@ -129,3 +129,63 @@ test('options: drains are removed once the drained server stops pinging', async(
     clearModule.all();
   }
 });
+
+/* The inbound app on each SBC keeps its own timestamp fresh in active-sip:lastseen.  One that
+   dies without removing itself must be expired, or feature servers keep sending it calls. */
+test('options: an sbc that has stopped refreshing its timestamp is removed from active-sip', async(t) => {
+  clearModule.all();
+  /* own cluster id: this handler's sweep timer outlives the test */
+  process.env.JAMBONES_CLUSTER_ID = 'sip-expiry-test';
+  process.env.EXPIRES_INTERVAL = '1000';
+  process.env.CHECK_EXPIRES_INTERVAL = '300';
+
+  const logger = require('pino')({level: 'silent'});
+  const rdb = require('@jambonz/realtimedb-helpers')({}, logger);
+  const {client, addToSet, removeFromSet, isMemberOfSet, retrieveSet} = rdb;
+  const stats = {gauge: () => {}};
+  const srf = {locals: {stats, addToSet, removeFromSet, isMemberOfSet, retrieveSet, realtimeDbHelpers: {client}}};
+
+  const setName = 'sip-expiry-test:active-sip';
+  const lastSeen = `${setName}:lastseen`;
+  const alive = '10.0.2.1:5060';
+  const dead = '10.0.2.2:5060';
+  const legacy = '10.0.2.3:5060';   // running an inbound version that writes no timestamp
+
+  const cleanup = async() => {
+    await client.del(setName, lastSeen);
+  };
+
+  try {
+    await cleanup();
+    await client.sadd(setName, alive, dead, legacy);
+    await client.hset(lastSeen, alive, Date.now());
+    await client.hset(lastSeen, dead, Date.now());
+
+    require('../lib/options')({srf, logger});
+    const refresher = setInterval(() => client.hset(lastSeen, alive, Date.now()), 200);
+
+    await wait(500);
+    t.ok((await retrieveSet(setName)).includes(dead), 'sbc is kept until EXPIRES_INTERVAL has passed');
+
+    await wait(1200);
+    clearInterval(refresher);
+    const members = await retrieveSet(setName);
+    t.ok(members.includes(alive), 'sbc that is still refreshing is kept');
+    t.notOk(members.includes(dead), 'sbc that stopped refreshing is removed');
+    t.ok(members.includes(legacy), 'sbc that never wrote a timestamp is left alone');
+    t.equal(await client.hexists(lastSeen, dead), 0, 'its timestamp is removed too');
+
+    await cleanup();
+    client.quit();
+    t.end();
+  } catch (err) {
+    await cleanup();
+    client.quit();
+    t.end(err);
+  } finally {
+    delete process.env.EXPIRES_INTERVAL;
+    delete process.env.CHECK_EXPIRES_INTERVAL;
+    delete process.env.JAMBONES_CLUSTER_ID;
+    clearModule.all();
+  }
+});
